@@ -1,7 +1,5 @@
 # rtty ([中文](/README_ZH.md)) - Access your device from anywhere via the web
 
-**Official Website:** https://rttys.net/
-
 [1]: https://img.shields.io/badge/license-MIT-brightgreen.svg?style=plastic
 [2]: /LICENSE
 [3]: https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=plastic
@@ -133,3 +131,5 @@ rtty is ideal for remote maintenance and management of large-scale distributed L
 Help us make [rtty](https://github.com/zhaojh329/rtty) even better!
 
 See the [CONTRIBUTING.md](https://github.com/zhaojh329/rtty/blob/master/CONTRIBUTING.md) file for detailed guidelines on how to contribute to this project.
+
+## ❤️ [Donation](https://zhaojh329.github.io/zhaojh329/)
