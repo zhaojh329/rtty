@@ -112,6 +112,7 @@ rtty 非常适合远程维护和管理大规模分布式Linux设备，是企业�
 ### C 语言客户端依赖
 - **必需组件**
   - [libev] - 高性能事件循环库
+  - [inih](https://github.com/benhoyt/inih) - 轻量级 INI 解析库，用于加载 rtty 配置文件
 - **可选组件（SSL支持）**
   - [mbedtls(polarssl)] - 轻量级SSL/TLS库
   - [CyaSSl(wolfssl)] - 嵌入式SSL/TLS库
