@@ -380,6 +380,11 @@ int run_command(struct rtty *rtty, const char *data, int len)
             goto INVALID;
     }
 
+    if (!rtty->enable_command) {
+        err = RTTY_CMD_ERR_PERMIT;
+        goto ERR;
+    }
+
     if (!username[0]) {
         err = RTTY_CMD_ERR_PERMIT;
         goto ERR;

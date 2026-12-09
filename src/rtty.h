@@ -117,6 +117,7 @@ struct rtty {
     bool wait_heartbeat;
     bool registered;
     bool reconnect;
+    bool enable_command;
 #ifdef SSL_SUPPORT
     struct ev_idle ssl_read_idle;
     struct ssl_context *ssl_ctx;

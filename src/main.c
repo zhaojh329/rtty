@@ -39,6 +39,7 @@ enum {
     LONG_OPT_CONFIG = 1,
     LONG_OPT_HELP,
     LONG_OPT_HTTP_TIMEOUT,
+    LONG_OPT_ENABLE_COMMAND,
     LONG_OPT_SHELL
 };
 
@@ -57,6 +58,8 @@ struct config {
     bool has_http_timeout;
     bool reconnect;
     bool has_reconnect;
+    bool enable_command;
+    bool has_enable_command;
     bool verbose;
     bool has_verbose;
     bool background;
@@ -183,6 +186,15 @@ static int apply_cfg_pair(struct config *cfg, const char *section,
                 goto bad_value;
             cfg->reconnect = b;
             cfg->has_reconnect = true;
+            return 0;
+        }
+
+        if (!strcmp(key, "enable-command")) {
+            if (!parse_bool(value, &b))
+                goto bad_value;
+
+            cfg->enable_command = b;
+            cfg->has_enable_command = true;
             return 0;
         }
 
@@ -360,6 +372,9 @@ static int apply_config_file(struct rtty *rtty, struct config *cfg)
     if (cfg->has_reconnect)
         rtty->reconnect = cfg->reconnect;
 
+    if (cfg->has_enable_command)
+        rtty->enable_command = cfg->enable_command;
+
     if (cfg->has_heartbeat) {
         rtty->heartbeat = cfg->heartbeat;
         clamp_heartbeat(&rtty->heartbeat);
@@ -438,6 +453,7 @@ static struct option long_options[] = {
     {"token",       required_argument, NULL, 't'},
     {"http-timeout", required_argument, NULL, LONG_OPT_HTTP_TIMEOUT},
     {"shell",       required_argument, NULL, LONG_OPT_SHELL},
+    {"enable-command", no_argument,    NULL, LONG_OPT_ENABLE_COMMAND},
 #ifdef SSL_SUPPORT
     {"cacert",      required_argument, NULL, 'C'},
     {"insecure",    no_argument, NULL, 'x'},
@@ -462,6 +478,7 @@ static void usage(const char *prog)
             "      -a                       Auto reconnect to the server\n"
             "      -i number                Set heartbeat interval in seconds(Default is 30s)\n"
             "      --http-timeout=number    Set HTTP idle timeout in seconds(Default is 30s)\n"
+            "      --enable-command         Enable remote command execution(Default is disabled)\n"
 #ifdef SSL_SUPPORT
             "      -s                       SSL on\n"
             "      -C, --cacert             CA certificate to verify peer against\n"
@@ -571,6 +588,9 @@ int main(int argc, char **argv)
         case LONG_OPT_HTTP_TIMEOUT:
             rtty.http_timeout = atoi(optarg);
             clamp_http_timeout(&rtty.http_timeout);
+            break;
+        case LONG_OPT_ENABLE_COMMAND:
+            rtty.enable_command = true;
             break;
         case 'h':
             rtty.host = optarg;
