@@ -305,6 +305,10 @@ void http_request(struct rtty *rtty, int len)
     addrin.sin_port = buffer_pull_u16(&rtty->rb);
     len -= 6;
 
+    /* Ignore a close notification for a connection we already closed. */
+    if (len == 0)
+        return;
+
     conn = (struct http_connection *)calloc(1, sizeof(struct http_connection));
     conn->rtty = rtty;
 
