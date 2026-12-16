@@ -413,15 +413,22 @@ static int apply_config_file(struct rtty *rtty, struct config *cfg)
 #ifdef SSL_SUPPORT
 static void load_default_ca_cert(struct ssl_context *ctx)
 {
-	glob_t gl;
-	size_t i;
+    glob_t gl = {};
+    size_t i;
+    int ret;
 
-	glob("/etc/ssl/certs/*.crt", 0, NULL, &gl);
+    ret = glob("/etc/ssl/certs/*.crt", 0, NULL, &gl);
+    if (ret) {
+        if (ret != GLOB_NOMATCH)
+            log_warn("Failed to glob system CA certificates: %d\n", ret);
+        goto done;
+    }
 
-	for (i = 0; i < gl.gl_pathc; i++)
-		ssl_load_ca_cert_file(ctx, gl.gl_pathv[i]);
+    for (i = 0; i < gl.gl_pathc; i++)
+        ssl_load_ca_cert_file(ctx, gl.gl_pathv[i]);
 
-	globfree(&gl);
+done:
+    globfree(&gl);
 }
 #endif
 
