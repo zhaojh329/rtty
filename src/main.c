@@ -528,6 +528,8 @@ int main(int argc, char **argv)
     int option_index;
     int ret = 0;
 
+    set_log_flags(LOG_FLAG_FILE);
+
 #ifdef SSL_SUPPORT
     rtty.ssl_ctx = ssl_context_new(false);
     if (!rtty.ssl_ctx)
@@ -709,7 +711,7 @@ int main(int argc, char **argv)
         log_err("Can't run in the background: %s\n", strerror(errno));
 
     if (verbose)
-        log_level(LOG_DEBUG);
+        set_log_level(LOG_DEBUG);
 
     log_info("rtty version %s\n", RTTY_VERSION_STRING);
 
