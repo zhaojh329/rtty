@@ -389,13 +389,6 @@ static int apply_config_file(struct rtty *rtty, struct config *cfg)
     if (cfg->has_ssl_on)
         rtty->ssl_on = cfg->ssl_on;
 
-    if (cfg->cacert) {
-        if (ssl_load_ca_cert_file(rtty->ssl_ctx, cfg->cacert)) {
-            log_err("load ca certificate file fail\n");
-            return -1;
-        }
-    }
-
     if (cfg->has_insecure)
         rtty->insecure = cfg->insecure;
 
@@ -481,7 +474,7 @@ static void usage(const char *prog)
             "      --enable-command         Enable remote command execution(Default is disabled)\n"
 #ifdef SSL_SUPPORT
             "      -s                       SSL on\n"
-            "      -C, --cacert             CA certificate to verify peer against\n"
+            "      -C, --cacert=file        CA file for peer verification (overrides config and system CAs)\n"
             "      -x, --insecure           Allow insecure server connections when using SSL\n"
             "      -c, --cert               Certificate file to use\n"
             "      -k, --key                Private key file to use\n"
@@ -523,7 +516,7 @@ int main(int argc, char **argv)
         .sock = -1
     };
 #ifdef SSL_SUPPORT
-    bool has_cacert = false;
+    const char *cacert = NULL;
 #endif
     int option_index;
     int ret = 0;
@@ -553,7 +546,7 @@ int main(int argc, char **argv)
         }
 
 #ifdef SSL_SUPPORT
-        has_cacert = cfg.cacert != NULL;
+        cacert = cfg.cacert;
 #endif
         verbose = cfg.has_verbose ? cfg.verbose : false;
         background = cfg.has_background ? cfg.background : false;
@@ -613,12 +606,7 @@ int main(int argc, char **argv)
             rtty.ssl_on = true;
             break;
         case 'C':
-            if (ssl_load_ca_cert_file(rtty.ssl_ctx, optarg)) {
-                log_err("load ca certificate file fail\n");
-                ret = -1;
-                goto clean;
-            }
-            has_cacert = true;
+            cacert = optarg;
             break;
         case 'x':
             rtty.insecure = true;
@@ -694,6 +682,22 @@ int main(int argc, char **argv)
         goto clean;
     }
 
+#ifdef SSL_SUPPORT
+    /* Resolve relative CA paths before daemon() changes the working directory. */
+    if (cacert) {
+        if (ssl_load_ca_cert_file(rtty.ssl_ctx, cacert)) {
+            log_err("load ca certificate file fail: %s\n", cacert);
+            ret = -1;
+            goto clean;
+        }
+    } else if (!rtty.insecure) {
+        /* HTTPS forwarding also uses this context when the main connection is plain. */
+        load_default_ca_cert(rtty.ssl_ctx);
+    }
+
+    ssl_set_require_validation(rtty.ssl_ctx, !rtty.insecure);
+#endif
+
     if (background && daemon(0, 0))
         log_err("Can't run in the background: %s\n", strerror(errno));
 
@@ -704,13 +708,6 @@ int main(int argc, char **argv)
 
     ev_signal_init(&signal_watcher, signal_cb, SIGINT);
     ev_signal_start(loop, &signal_watcher);
-
-#ifdef SSL_SUPPORT
-    ssl_set_require_validation(rtty.ssl_ctx, !rtty.insecure);
-
-    if (rtty.ssl_ctx && !has_cacert)
-        load_default_ca_cert(rtty.ssl_ctx);
-#endif
 
     srand(time(NULL));
 
