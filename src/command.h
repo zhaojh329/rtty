@@ -51,6 +51,7 @@ struct task {
     uid_t uid;
     int nparams;
     char **params;
+    bool timed_out;
     char token[CMD_TOKEN_LEN];
     char cmd[0];
 };

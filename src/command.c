@@ -28,6 +28,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <signal.h>
 #include <limits.h>
 #include <shadow.h>
 #include <sys/stat.h>
@@ -189,16 +190,14 @@ static void ev_child_exit(struct ev_loop *loop, struct ev_child *w, int revents)
 {
     struct task *t = container_of(w, struct task, cw);
 
-    cmd_reply(t, WEXITSTATUS(w->rstatus));
+    if (!t->timed_out)
+        cmd_reply(t, WEXITSTATUS(w->rstatus));
     task_free(t);
 
     nrunning--;
 
-    if (list_empty(&task_pending))
-        return;
-
-    t = list_first_entry(&task_pending, struct task, list);
-    if (t) {
+    while (nrunning < RTTY_CMD_MAX_RUNNING && !list_empty(&task_pending)) {
+        t = list_first_entry(&task_pending, struct task, list);
         list_del(&t->list);
         run_task(t);
     }
@@ -210,8 +209,10 @@ static void ev_timer_cb(struct ev_loop *loop, struct ev_timer *w, int revents)
 
     log_err("exec '%s' timeout\n", t->cmd);
 
-    task_free(t);
-    nrunning--;
+    /* Keep the slot until ev_child_exit reaps the child. */
+    t->timed_out = true;
+    if (kill(t->cw.pid, SIGKILL) < 0 && errno != ESRCH)
+        log_err("kill '%s' failed: %s\n", t->cmd, strerror(errno));
 }
 
 static void ev_io_stdout_cb(struct ev_loop *loop, struct ev_io *w, int revents)
@@ -264,6 +265,7 @@ static void run_task(struct task *t)
             exit(1);
 
         execv(t->cmd, t->params);
+        _exit(127);
     } else {
         /* Close unused write end */
         close(opipe[1]);
