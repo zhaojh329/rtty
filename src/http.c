@@ -88,8 +88,15 @@ static int ssl_negotiated(struct http_connection *conn)
     int ret;
 
     ret = ssl_connect(conn->ssl, NULL, NULL);
-    if (ret == SSL_WANT_READ || ret == SSL_WANT_WRITE)
+    if (ret == SSL_WANT_READ) {
+        ev_io_stop(conn->rtty->loop, &conn->iow);
         return 0;
+    }
+
+    if (ret == SSL_WANT_WRITE) {
+        ev_io_start(conn->rtty->loop, &conn->iow);
+        return 0;
+    }
 
     if (ret == SSL_ERROR) {
         log_err("ssl connect error: %s\n", ssl_last_error_string(conn->ssl, err_buf, sizeof(err_buf)));
@@ -97,6 +104,8 @@ static int ssl_negotiated(struct http_connection *conn)
     }
 
     conn->ssl_negotiated = true;
+    if (buffer_length(&conn->wb))
+        ev_io_start(conn->rtty->loop, &conn->iow);
 
     return 1;
 }

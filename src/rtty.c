@@ -447,8 +447,10 @@ static int ssl_negotiated(struct rtty *rtty)
     int ret;
 
     ret = ssl_connect(rtty->ssl, on_ssl_verify_error, &valid_cert);
-    if (ret == SSL_WANT_READ)
+    if (ret == SSL_WANT_READ) {
+        ev_io_stop(rtty->loop, &rtty->iow);
         return 0;
+    }
 
     if (ret == SSL_WANT_WRITE) {
         ev_io_start(rtty->loop, &rtty->iow);
@@ -464,6 +466,8 @@ static int ssl_negotiated(struct rtty *rtty)
         return -1;
 
     rtty->ssl_negotiated = true;
+    if (buffer_length(&rtty->wb))
+        ev_io_start(rtty->loop, &rtty->iow);
 
     return 1;
 }
