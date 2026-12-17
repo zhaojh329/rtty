@@ -226,6 +226,7 @@ static void on_connected(int sock, void *arg)
     ev_timer_again(loop, &conn->tmr);
 
     conn->sock = sock;
+    conn->flags &= ~HTTP_CON_FLAG_CONNECTING;
 
     if (conn->flags & HTTP_CON_FLAG_HTTPS) {
 #ifdef SSL_SUPPORT
