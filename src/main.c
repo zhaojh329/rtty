@@ -67,8 +67,6 @@ struct config {
 #ifdef SSL_SUPPORT
     bool ssl_on;
     bool has_ssl_on;
-    bool insecure;
-    bool has_insecure;
     char *cacert;
     char *cert;
     char *key;
@@ -222,14 +220,6 @@ static int apply_cfg_pair(struct config *cfg, const char *section,
                 goto bad_value;
             cfg->ssl_on = b;
             cfg->has_ssl_on = true;
-            return 0;
-        }
-
-        if (!strcmp(key, "insecure")) {
-            if (!parse_bool(value, &b))
-                goto bad_value;
-            cfg->insecure = b;
-            cfg->has_insecure = true;
             return 0;
         }
 
@@ -389,9 +379,6 @@ static int apply_config_file(struct rtty *rtty, struct config *cfg)
     if (cfg->has_ssl_on)
         rtty->ssl_on = cfg->ssl_on;
 
-    if (cfg->has_insecure)
-        rtty->insecure = cfg->insecure;
-
     if (cfg->cert) {
         if (ssl_load_cert_file(rtty->ssl_ctx, cfg->cert)) {
             log_err("load certificate file fail\n");
@@ -456,7 +443,6 @@ static struct option long_options[] = {
     {"enable-command", no_argument,    NULL, LONG_OPT_ENABLE_COMMAND},
 #ifdef SSL_SUPPORT
     {"cacert",      required_argument, NULL, 'C'},
-    {"insecure",    no_argument, NULL, 'x'},
     {"cert",        required_argument, NULL, 'c'},
     {"key",         required_argument, NULL, 'k'},
 #endif
@@ -482,7 +468,6 @@ static void usage(const char *prog)
 #ifdef SSL_SUPPORT
             "      -s                       SSL on\n"
             "      -C, --cacert=file        CA file for peer verification (overrides config and system CAs)\n"
-            "      -x, --insecure           Allow insecure server connections when using SSL\n"
             "      -c, --cert               Certificate file to use\n"
             "      -k, --key                Private key file to use\n"
 #endif
@@ -502,7 +487,7 @@ static void usage(const char *prog)
 int main(int argc, char **argv)
 {
 #ifdef SSL_SUPPORT
-#define SSL_SHORTOPTS "sC:xc:k:"
+#define SSL_SHORTOPTS "sC:c:k:"
 #else
 #define SSL_SHORTOPTS ""
 #endif
@@ -617,9 +602,6 @@ int main(int argc, char **argv)
         case 'C':
             cacert = optarg;
             break;
-        case 'x':
-            rtty.insecure = true;
-            break;
         case 'c':
             if (ssl_load_cert_file(rtty.ssl_ctx, optarg)) {
                 log_err("load certificate file fail\n");
@@ -699,12 +681,12 @@ int main(int argc, char **argv)
             ret = -1;
             goto clean;
         }
-    } else if (!rtty.insecure) {
+    } else {
         /* HTTPS forwarding also uses this context when the main connection is plain. */
         load_default_ca_cert(rtty.ssl_ctx);
     }
 
-    ssl_set_require_validation(rtty.ssl_ctx, !rtty.insecure);
+    ssl_set_require_validation(rtty.ssl_ctx, true);
 #endif
 
     if (background && daemon(0, 0))

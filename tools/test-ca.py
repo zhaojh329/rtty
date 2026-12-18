@@ -50,7 +50,6 @@ if __name__ == '__main__':
         ini.write_text('[ssl]\ncacert = server.crt\n')
 
         check(False)
-        check(True, '--insecure')
         check(True, '--conf', 'test.ini')
         check(True, '-C', 'server.crt')
         check(False, '-C', 'other.crt')

@@ -462,7 +462,7 @@ static int ssl_negotiated(struct rtty *rtty)
         return -1;
     }
 
-    if (!valid_cert && !rtty->insecure)
+    if (!valid_cert)
         return -1;
 
     rtty->ssl_negotiated = true;
