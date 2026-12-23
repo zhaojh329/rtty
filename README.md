@@ -110,6 +110,15 @@ Use rtty to maintain OpenWrt routers, troubleshoot embedded Linux gateways, or m
 - Manage devices, access terminals, and transfer files through the web interface
 - Clients for Linux and OpenWrt environments
 
+## Connection State File
+
+When run as root, the C client writes its connection state to `/var/run/rtty-<pid>.state`, where `<pid>` is the running client's process ID. With `-D`, this is the daemon child's PID. Each process uses a separate file.
+
+- `disconnected`: the initial state, also written when a disconnect is detected.
+- `connected`: registration with the server has succeeded.
+
+The file is removed on normal exit, including `SIGINT` and `SIGTERM`. A crash or `SIGKILL` can leave a stale file, so file existence alone does not indicate that the client is running. Non-root clients do not write a state file.
+
 ## Client Dependencies
 
 ### C Client Dependencies

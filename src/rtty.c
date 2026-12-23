@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <sys/sysinfo.h>
 
 #include "net.h"
@@ -107,12 +108,22 @@ void tty_ack(struct tty *tty, uint16_t ack)
         ev_io_start(tty->rtty->loop, &tty->ior);
 }
 
+static char state_file[64];
+
+void rtty_state_cleanup(void)
+{
+    if (state_file[0])
+        unlink(state_file);
+}
+
 static void rtty_run_state(int state)
 {
-    static int st = RTTY_STATE_DISCONNECTED;
-    const char *file = "/var/run/rtty";
+    static int st = -1;
+    const char *file = state_file;
+    char tmp[sizeof(state_file) + 7];
     const char *str_state;
     FILE *fp;
+    int fd, err;
 
     if (geteuid() != 0)
         return;
@@ -120,25 +131,60 @@ static void rtty_run_state(int state)
     if (st == state)
         return;
 
-    st = state;
+    if (!state_file[0])
+        snprintf(state_file, sizeof(state_file), "/var/run/rtty-%ld.state", (long)getpid());
 
-    fp = fopen(file, "w+");
-    if (!fp) {
-        log_err("Cannot create state %s: %s", file, strerror(errno));
+    snprintf(tmp, sizeof(tmp), "%s.XXXXXX", file);
+    fd = mkstemp(tmp);
+    if (fd < 0) {
+        log_err("Cannot create state %s: %s\n", file, strerror(errno));
         return;
     }
 
-    switch(st) {
+    if (fchmod(fd, 0644) < 0) {
+        err = errno;
+        close(fd);
+        goto fail;
+    }
+
+    fp = fdopen(fd, "w");
+    if (!fp) {
+        err = errno;
+        close(fd);
+        goto fail;
+    }
+
+    switch(state) {
     case RTTY_STATE_CONNECTED:
-        str_state = "Connected\n";
+        str_state = "connected\n";
         break;
     default:
-        str_state = "Disconnected\n";
+        str_state = "disconnected\n";
         break;
     }
 
-    fputs(str_state, fp);
-    fclose(fp);
+    if (fputs(str_state, fp) == EOF) {
+        err = errno;
+        fclose(fp);
+        goto fail;
+    }
+
+    if (fclose(fp) == EOF) {
+        err = errno;
+        goto fail;
+    }
+
+    if (rename(tmp, file) < 0) {
+        err = errno;
+        goto fail;
+    }
+
+    st = state;
+    return;
+
+fail:
+    unlink(tmp);
+    log_err("Cannot update state %s: %s\n", file, strerror(err));
 }
 
 void rtty_exit(struct rtty *rtty)
@@ -175,9 +221,9 @@ void rtty_exit(struct rtty *rtty)
     http_conns_free(&rtty->http_conns);
     tcp_conns_free(rtty);
 
+done:
     rtty_run_state(RTTY_STATE_DISCONNECTED);
 
-done:
     if (!rtty->reconnect) {
         ev_break(rtty->loop, EVBREAK_ALL);
     } else {

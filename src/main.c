@@ -423,7 +423,7 @@ static void signal_cb(struct ev_loop *loop, ev_signal *w, int revents)
 {
     struct rtty *rtty = ev_userdata(loop);
 
-    if (w->signum == SIGINT) {
+    if (w->signum == SIGINT || w->signum == SIGTERM) {
         rtty->reconnect = false;
         ev_break(loop, EVBREAK_ALL);
         log_info("Normal quit\n");
@@ -495,6 +495,7 @@ int main(int argc, char **argv)
     const char *shortopts = "g:I:i:h:p:d:aDt:f:RS:vV"SSL_SHORTOPTS;
     struct ev_loop *loop = EV_DEFAULT;
     struct ev_signal signal_watcher;
+    struct ev_signal term_watcher;
     bool background = false;
     bool verbose = false;
     const char *conf_path;
@@ -699,6 +700,8 @@ int main(int argc, char **argv)
 
     ev_signal_init(&signal_watcher, signal_cb, SIGINT);
     ev_signal_start(loop, &signal_watcher);
+    ev_signal_init(&term_watcher, signal_cb, SIGTERM);
+    ev_signal_start(loop, &term_watcher);
 
     srand(time(NULL));
 
@@ -710,6 +713,8 @@ int main(int argc, char **argv)
     rtty_exit(&rtty);
 
 clean:
+    rtty_state_cleanup();
+
 #ifdef SSL_SUPPORT
     ssl_context_free(rtty.ssl_ctx);
 #endif

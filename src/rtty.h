@@ -138,6 +138,7 @@ void tty_wait_ack(struct tty *tty, uint32_t len);
 void tty_ack(struct tty *tty, uint16_t ack);
 int rtty_start(struct rtty *rtty);
 void rtty_exit(struct rtty *rtty);
+void rtty_state_cleanup(void);
 void rtty_send_msg(struct rtty *rtty, int type, void *data, int len);
 
 #endif
