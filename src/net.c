@@ -137,25 +137,34 @@ static void wait_connect(struct ev_loop *loop, int sock, int timeout,
     ev_io_start(loop, &ctx->iow);
 }
 
-int tcp_connect_sockaddr(struct ev_loop *loop, const struct sockaddr *addr, socklen_t addrlen,
+int tcp_connect_sockaddr(struct ev_loop *loop,
+                const struct sockaddr *addr_src,
+                const struct sockaddr *addr_dst, socklen_t addrlen,
                 void (*on_connected)(int sock, void *arg), void *arg)
 {
     int sock;
 
-    sock = socket(addr->sa_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    sock = socket(addr_dst->sa_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (sock < 0) {
         log_err("create socket failed: %s\n", strerror(errno));
         return -1;
     }
 
-    if (connect(sock, addr, addrlen) < 0) {
+    if (addr_src && bind(sock, addr_src, addrlen) < 0) {
+        char buf[128];
+        sockaddr_to_str(addr_src, buf, sizeof(buf));
+        log_err("bind '%s' failed: %s\n", buf, strerror(errno));
+        goto err;
+    }
+
+    if (connect(sock, addr_dst, addrlen) < 0) {
         if (errno != EINPROGRESS) {
             char buf[128];
-            sockaddr_to_str(addr, buf, sizeof(buf));
+            sockaddr_to_str(addr_dst, buf, sizeof(buf));
             log_err("connect '%s' failed: %s\n", buf, strerror(errno));
             goto err;
         }
-        wait_connect(loop, sock, 3, addr, on_connected, arg);
+        wait_connect(loop, sock, 3, addr_dst, on_connected, arg);
     } else {
         on_connected(sock, arg);
     }
@@ -168,10 +177,14 @@ err:
 }
 
 int tcp_connect(struct ev_loop *loop, const char *host, int port,
+                const char *bind_address,
                 void (*on_connected)(int sock, void *arg), void *arg)
 {
     struct sockaddr *addr = NULL;
     struct addrinfo *result, *rp;
+    struct sockaddr_in bind4 = { .sin_family = AF_INET };
+    struct sockaddr_in6 bind6 = { .sin6_family = AF_INET6 };
+    const struct sockaddr *bind_addr = NULL;
     struct addrinfo hints = {
         .ai_family = AF_UNSPEC,
         .ai_socktype = SOCK_STREAM,
@@ -182,6 +195,17 @@ int tcp_connect(struct ev_loop *loop, const char *host, int port,
     int ret;
 
     log_debug("connecting to %s:%d\n", host, port);
+
+    if (bind_address) {
+        if (inet_pton(AF_INET, bind_address, &bind4.sin_addr) == 1) {
+            bind_addr = (const struct sockaddr *)&bind4;
+        } else if (inet_pton(AF_INET6, bind_address, &bind6.sin6_addr) == 1) {
+            bind_addr = (const struct sockaddr *)&bind6;
+        } else {
+            log_err("invalid bind address '%s': expected an IPv4 or IPv6 address\n", bind_address);
+            goto fail;
+        }
+    }
 
     ret = getaddrinfo(host, port2str(port), &hints, &result);
     if (ret) {
@@ -196,6 +220,9 @@ int tcp_connect(struct ev_loop *loop, const char *host, int port,
 
     for (rp = result; rp != NULL; rp = rp->ai_next) {
         if (rp->ai_family == AF_INET || rp->ai_family == AF_INET6) {
+            if (bind_addr && bind_addr->sa_family != rp->ai_family)
+                continue;
+
             addr = rp->ai_addr;
             addrlen = rp->ai_addrlen;
             break;
@@ -203,11 +230,15 @@ int tcp_connect(struct ev_loop *loop, const char *host, int port,
     }
 
     if (!addr) {
-        log_err("getaddrinfo failed: Not found addr\n");
+        if (bind_address)
+            log_err("bind address '%s' has no compatible address family\n", bind_address);
+        else
+            log_err("getaddrinfo failed: Not found addr\n");
         goto free_addrinfo;
     }
 
-    sock = tcp_connect_sockaddr(loop, addr, addrlen, on_connected, arg);
+    sock = tcp_connect_sockaddr(loop, bind_addr, addr, addrlen,
+                             on_connected, arg);
 
 free_addrinfo:
     freeaddrinfo(result);

@@ -709,7 +709,7 @@ static void rtty_timer_cb(struct ev_loop *loop, struct ev_timer *w, int revents)
     struct rtty *rtty = container_of(w, struct rtty, tmr);
 
     if (rtty->sock < 0) {
-        tcp_connect(rtty->loop, rtty->host, rtty->port, on_net_connected, rtty);
+        tcp_connect(rtty->loop, rtty->host, rtty->port, rtty->bind_address, on_net_connected, rtty);
         return;
     }
 
@@ -752,7 +752,7 @@ int rtty_start(struct rtty *rtty)
     INIT_LIST_HEAD(&rtty->http_conns);
     INIT_LIST_HEAD(&rtty->tcp_conns);
 
-    if (tcp_connect(rtty->loop, rtty->host, rtty->port, on_net_connected, rtty) < 0
+    if (tcp_connect(rtty->loop, rtty->host, rtty->port, rtty->bind_address, on_net_connected, rtty) < 0
             && !rtty->reconnect)
         return -1;
 

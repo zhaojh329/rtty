@@ -23,6 +23,7 @@
  */
 
 #include <errno.h>
+#include <arpa/inet.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <getopt.h>
@@ -47,6 +48,7 @@ struct config {
     char *group;
     char *devid;
     char *host;
+    char *bind_address;
     char *description;
     char *token;
     char *username;
@@ -120,6 +122,7 @@ static void free_config(struct config *cfg)
     free(cfg->group);
     free(cfg->devid);
     free(cfg->host);
+    free(cfg->bind_address);
     free(cfg->description);
     free(cfg->token);
     free(cfg->username);
@@ -145,6 +148,9 @@ static int apply_cfg_pair(struct config *cfg, const char *section,
 
         if (!strcmp(key, "host"))
             return replace_string(&cfg->host, value) ? 0 : -1;
+
+        if (!strcmp(key, "bind-address"))
+            return replace_string(&cfg->bind_address, value) ? 0 : -1;
 
         if (!strcmp(key, "port")) {
             if (!parse_int(value, &n))
@@ -342,6 +348,9 @@ static int apply_config_file(struct rtty *rtty, struct config *cfg)
     if (cfg->host)
         rtty->host = cfg->host;
 
+    if (cfg->bind_address)
+        rtty->bind_address = cfg->bind_address;
+
     if (cfg->has_port)
         rtty->port = cfg->port;
 
@@ -435,6 +444,7 @@ static struct option long_options[] = {
     {"group",       required_argument, NULL, 'g'},
     {"id",          required_argument, NULL, 'I'},
     {"host",        required_argument, NULL, 'h'},
+    {"bind-address", required_argument, NULL, 'b'},
     {"port",        required_argument, NULL, 'p'},
     {"description", required_argument, NULL, 'd'},
     {"token",       required_argument, NULL, 't'},
@@ -459,6 +469,7 @@ static void usage(const char *prog)
             "      -g, --group=string       Set a group for the device(max 16 chars, no spaces allowed)\n"
             "      -I, --id=string          Set an ID for the device(max 32 chars, no spaces allowed)\n"
             "      -h, --host=string        Server's host or ipaddr(Default is localhost)\n"
+            "      -b, --bind-address=ip    Local source IP address for the server connection\n"
             "      -p, --port=number        Server port(Default is 5912)\n"
             "      -d, --description=string Add a description to the device(Maximum 126 bytes)\n"
             "      -a                       Auto reconnect to the server\n"
@@ -492,7 +503,7 @@ int main(int argc, char **argv)
 #define SSL_SHORTOPTS ""
 #endif
 
-    const char *shortopts = "g:I:i:h:p:d:aDt:f:RS:vV"SSL_SHORTOPTS;
+    const char *shortopts = "g:I:i:h:b:p:d:aDt:f:RS:vV"SSL_SHORTOPTS;
     struct ev_loop *loop = EV_DEFAULT;
     struct ev_signal signal_watcher;
     struct ev_signal term_watcher;
@@ -583,6 +594,9 @@ int main(int argc, char **argv)
         case 'h':
             rtty.host = optarg;
             break;
+        case 'b':
+            rtty.bind_address = optarg;
+            break;
         case 'p':
             rtty.port = atoi(optarg);
             break;
@@ -657,6 +671,19 @@ int main(int argc, char **argv)
         default: /* '?' */
             usage(argv[0]);
             break;
+        }
+    }
+
+    if (rtty.bind_address) {
+        struct in_addr addr4;
+        struct in6_addr addr6;
+
+        if (inet_pton(AF_INET, rtty.bind_address, &addr4) != 1 &&
+            inet_pton(AF_INET6, rtty.bind_address, &addr6) != 1) {
+            log_err("invalid bind address '%s': expected an IPv4 or IPv6 address\n",
+                    rtty.bind_address);
+            ret = -1;
+            goto clean;
         }
     }
 
