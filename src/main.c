@@ -40,6 +40,7 @@ enum {
     LONG_OPT_CONFIG = 1,
     LONG_OPT_HELP,
     LONG_OPT_HTTP_TIMEOUT,
+    LONG_OPT_HTTP_BIND_ADDRESS,
     LONG_OPT_ENABLE_COMMAND,
     LONG_OPT_SHELL
 };
@@ -49,6 +50,7 @@ struct config {
     char *devid;
     char *host;
     char *bind_address;
+    char *http_bind_address;
     char *description;
     char *token;
     char *username;
@@ -123,6 +125,7 @@ static void free_config(struct config *cfg)
     free(cfg->devid);
     free(cfg->host);
     free(cfg->bind_address);
+    free(cfg->http_bind_address);
     free(cfg->description);
     free(cfg->token);
     free(cfg->username);
@@ -148,6 +151,9 @@ static int apply_cfg_pair(struct config *cfg, const char *section,
 
         if (!strcmp(key, "host"))
             return replace_string(&cfg->host, value) ? 0 : -1;
+
+        if (!strcmp(key, "http-bind-address"))
+            return replace_string(&cfg->http_bind_address, value) ? 0 : -1;
 
         if (!strcmp(key, "bind-address"))
             return replace_string(&cfg->bind_address, value) ? 0 : -1;
@@ -348,6 +354,9 @@ static int apply_config_file(struct rtty *rtty, struct config *cfg)
     if (cfg->host)
         rtty->host = cfg->host;
 
+    if (cfg->http_bind_address)
+        rtty->http_bind_address = cfg->http_bind_address;
+
     if (cfg->bind_address)
         rtty->bind_address = cfg->bind_address;
 
@@ -448,6 +457,7 @@ static struct option long_options[] = {
     {"port",        required_argument, NULL, 'p'},
     {"description", required_argument, NULL, 'd'},
     {"token",       required_argument, NULL, 't'},
+    {"http-bind-address", required_argument, NULL, LONG_OPT_HTTP_BIND_ADDRESS},
     {"http-timeout", required_argument, NULL, LONG_OPT_HTTP_TIMEOUT},
     {"shell",       required_argument, NULL, LONG_OPT_SHELL},
     {"enable-command", no_argument,    NULL, LONG_OPT_ENABLE_COMMAND},
@@ -474,6 +484,7 @@ static void usage(const char *prog)
             "      -d, --description=string Add a description to the device(Maximum 126 bytes)\n"
             "      -a                       Auto reconnect to the server\n"
             "      -i number                Set heartbeat interval in seconds(Default is 30s)\n"
+            "      --http-bind-address=ip   Local IPv4 source address for HTTP/HTTPS proxy connections\n"
             "      --http-timeout=number    Set HTTP idle timeout in seconds(Default is 30s)\n"
             "      --enable-command         Enable remote command execution(Default is disabled)\n"
 #ifdef SSL_SUPPORT
@@ -584,6 +595,9 @@ int main(int argc, char **argv)
             rtty.heartbeat = atoi(optarg);
             clamp_heartbeat(&rtty.heartbeat);
             break;
+        case LONG_OPT_HTTP_BIND_ADDRESS:
+            rtty.http_bind_address = optarg;
+            break;
         case LONG_OPT_HTTP_TIMEOUT:
             rtty.http_timeout = atoi(optarg);
             clamp_http_timeout(&rtty.http_timeout);
@@ -671,6 +685,17 @@ int main(int argc, char **argv)
         default: /* '?' */
             usage(argv[0]);
             break;
+        }
+    }
+
+    if (rtty.http_bind_address && *rtty.http_bind_address) {
+        struct in_addr addr;
+
+        if (inet_pton(AF_INET, rtty.http_bind_address, &addr) != 1) {
+            log_err("invalid http-bind-address '%s': expected an IPv4 address\n",
+                    rtty.http_bind_address);
+            ret = -1;
+            goto clean;
         }
     }
 

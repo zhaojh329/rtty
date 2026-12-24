@@ -97,6 +97,7 @@ struct rtty {
     char login_path[128]; /* /bin/login */
     const char *host;
     const char *bind_address;
+    const char *http_bind_address;
     int port;
     int sock;
     const char *group;

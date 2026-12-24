@@ -266,6 +266,8 @@ void http_request(struct rtty *rtty, int len)
     struct sockaddr_in addrin = {
         .sin_family = AF_INET
     };
+    struct sockaddr_in addr_src = { .sin_family = AF_INET };
+    const struct sockaddr *source = NULL;
     uint8_t addr[18];
     void *data;
     bool https;
@@ -334,7 +336,16 @@ void http_request(struct rtty *rtty, int len)
 
     list_add(&conn->head, &rtty->http_conns);
 
-    sock = tcp_connect_sockaddr(rtty->loop, NULL, (struct sockaddr *)&addrin, sizeof(addrin), on_connected, conn);
+    if (rtty->http_bind_address && *rtty->http_bind_address) {
+        if (inet_pton(AF_INET, rtty->http_bind_address, &addr_src.sin_addr) != 1) {
+            log_err("invalid http-bind-address '%s'\n", rtty->http_bind_address);
+            http_conn_free(conn);
+            return;
+        }
+        source = (const struct sockaddr *)&addr_src;
+    }
+
+    sock = tcp_connect_sockaddr(rtty->loop, source, (struct sockaddr *)&addrin, sizeof(addrin), on_connected, conn);
     if (sock < 0)
         http_conn_free(conn);
 }
