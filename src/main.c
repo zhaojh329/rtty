@@ -41,6 +41,7 @@ enum {
     LONG_OPT_HELP,
     LONG_OPT_HTTP_TIMEOUT,
     LONG_OPT_HTTP_BIND_ADDRESS,
+    LONG_OPT_HTTP_CACERT,
     LONG_OPT_ENABLE_COMMAND,
     LONG_OPT_SHELL
 };
@@ -72,6 +73,8 @@ struct config {
     bool ssl_on;
     bool has_ssl_on;
     char *cacert;
+    char **http_cacerts;
+    size_t http_cacerts_cnt;
     char *cert;
     char *key;
 #endif
@@ -119,6 +122,36 @@ static bool replace_string(char **dst, const char *src)
     return true;
 }
 
+#ifdef SSL_SUPPORT
+static bool append_string(char ***list, size_t *len, const char *value)
+{
+    char *copy = strdup(value);
+    char **tmp;
+
+    if (!copy)
+        return false;
+
+    tmp = realloc(*list, (*len + 1) * sizeof(*tmp));
+    if (!tmp) {
+        free(copy);
+        return false;
+    }
+
+    tmp[*len] = copy;
+    *list = tmp;
+    (*len)++;
+    return true;
+}
+
+static void free_string_list(char **list, size_t len)
+{
+    for (size_t i = 0; i < len; i++)
+        free(list[i]);
+    free(list);
+}
+
+#endif
+
 static void free_config(struct config *cfg)
 {
     free(cfg->group);
@@ -131,6 +164,9 @@ static void free_config(struct config *cfg)
     free(cfg->username);
 #ifdef SSL_SUPPORT
     free(cfg->cacert);
+    for (size_t i = 0; i < cfg->http_cacerts_cnt; i++)
+        free(cfg->http_cacerts[i]);
+    free(cfg->http_cacerts);
     free(cfg->cert);
     free(cfg->key);
 #endif
@@ -237,6 +273,9 @@ static int apply_cfg_pair(struct config *cfg, const char *section,
 
         if (!strcmp(key, "cacert"))
             return replace_string(&cfg->cacert, value) ? 0 : -1;
+
+        if (!strcmp(key, "http-cacert"))
+            return append_string(&cfg->http_cacerts, &cfg->http_cacerts_cnt, value) ? 0 : -1;
 
         if (!strcmp(key, "cert"))
             return replace_string(&cfg->cert, value) ? 0 : -1;
@@ -463,6 +502,7 @@ static struct option long_options[] = {
     {"enable-command", no_argument,    NULL, LONG_OPT_ENABLE_COMMAND},
 #ifdef SSL_SUPPORT
     {"cacert",      required_argument, NULL, 'C'},
+    {"http-cacert", required_argument, NULL, LONG_OPT_HTTP_CACERT},
     {"cert",        required_argument, NULL, 'c'},
     {"key",         required_argument, NULL, 'k'},
 #endif
@@ -489,7 +529,8 @@ static void usage(const char *prog)
             "      --enable-command         Enable remote command execution(Default is disabled)\n"
 #ifdef SSL_SUPPORT
             "      -s                       SSL on\n"
-            "      -C, --cacert=file        CA file for peer verification (overrides config and system CAs)\n"
+            "      -C, --cacert=file        CA file for server verification (overrides config and system CAs)\n"
+            "      --http-cacert=file       CA file for HTTPS proxy targets (repeatable; defaults to system CAs)\n"
             "      -c, --cert               Certificate file to use\n"
             "      -k, --key                Private key file to use\n"
 #endif
@@ -532,6 +573,9 @@ int main(int argc, char **argv)
     };
 #ifdef SSL_SUPPORT
     const char *cacert = NULL;
+    char **http_cacerts = NULL;
+    size_t http_cacerts_cnt = 0;
+    bool http_cacert_cli = false;
 #endif
     int option_index;
     int ret = 0;
@@ -564,6 +608,10 @@ int main(int argc, char **argv)
 
 #ifdef SSL_SUPPORT
         cacert = cfg.cacert;
+        http_cacerts = cfg.http_cacerts;
+        http_cacerts_cnt = cfg.http_cacerts_cnt;
+        cfg.http_cacerts = NULL;
+        cfg.http_cacerts_cnt = 0;
 #endif
         verbose = cfg.has_verbose ? cfg.verbose : false;
         background = cfg.has_background ? cfg.background : false;
@@ -630,6 +678,18 @@ int main(int argc, char **argv)
             break;
         case 'C':
             cacert = optarg;
+            break;
+        case LONG_OPT_HTTP_CACERT:
+            if (!http_cacert_cli) {
+                http_cacert_cli = true;
+                free_string_list(http_cacerts, http_cacerts_cnt);
+                http_cacerts = NULL;
+                http_cacerts_cnt = 0;
+            }
+            if (!append_string(&http_cacerts, &http_cacerts_cnt, optarg)) {
+                ret = -1;
+                goto clean;
+            }
             break;
         case 'c':
             if (ssl_load_cert_file(rtty.ssl_ctx, optarg)) {
@@ -735,11 +795,35 @@ int main(int argc, char **argv)
             goto clean;
         }
     } else {
-        /* HTTPS forwarding also uses this context when the main connection is plain. */
         load_default_ca_cert(rtty.ssl_ctx);
     }
 
     ssl_set_require_validation(rtty.ssl_ctx, true);
+
+    rtty.http_ssl_ctx = ssl_context_new(false);
+    if (!rtty.http_ssl_ctx) {
+        log_err("HTTP SSL context create fail\n");
+        ret = -1;
+        goto clean;
+    }
+
+    if (http_cacerts_cnt > 0) {
+        for (size_t i = 0; i < http_cacerts_cnt; i++) {
+            if (ssl_load_ca_cert_file(rtty.http_ssl_ctx, http_cacerts[i])) {
+                log_err("load HTTP ca certificate file fail: %s\n", http_cacerts[i]);
+                ret = -1;
+                goto clean;
+            }
+        }
+    } else {
+        load_default_ca_cert(rtty.http_ssl_ctx);
+    }
+
+    free_string_list(http_cacerts, http_cacerts_cnt);
+    http_cacerts = NULL;
+    http_cacerts_cnt = 0;
+
+    ssl_set_require_validation(rtty.http_ssl_ctx, true);
 #endif
 
     if (background && daemon(0, 0))
@@ -768,9 +852,13 @@ clean:
     rtty_state_cleanup();
 
 #ifdef SSL_SUPPORT
+    ssl_context_free(rtty.http_ssl_ctx);
     ssl_context_free(rtty.ssl_ctx);
 #endif
 
+#ifdef SSL_SUPPORT
+    free_string_list(http_cacerts, http_cacerts_cnt);
+#endif
     free_config(&cfg);
 
     ev_loop_destroy(loop);

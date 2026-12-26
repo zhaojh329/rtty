@@ -81,13 +81,22 @@ void http_conn_free(struct http_connection *conn)
 }
 
 #ifdef SSL_SUPPORT
+static void on_ssl_verify_error(int error, const char *str, void *arg)
+{
+    bool *valid_cert = arg;
+
+    *valid_cert = false;
+    log_err("HTTP SSL certificate error(%d): %s\n", error, str);
+}
+
 /* -1 error, 0 pending, 1 ok */
 static int ssl_negotiated(struct http_connection *conn)
 {
+    bool valid_cert = true;
     char err_buf[128];
     int ret;
 
-    ret = ssl_connect(conn->ssl, NULL, NULL);
+    ret = ssl_connect(conn->ssl, on_ssl_verify_error, &valid_cert);
     if (ret == SSL_WANT_READ) {
         ev_io_stop(conn->rtty->loop, &conn->iow);
         return 0;
@@ -102,6 +111,10 @@ static int ssl_negotiated(struct http_connection *conn)
         log_err("ssl connect error: %s\n", ssl_last_error_string(conn->ssl, err_buf, sizeof(err_buf)));
         return -1;
     }
+
+    /* Some backends report verification failures through the callback. */
+    if (!valid_cert)
+        return -1;
 
     conn->ssl_negotiated = true;
     if (buffer_length(&conn->wb))
@@ -168,8 +181,10 @@ static void on_net_write(struct ev_loop *loop, struct ev_io *w, int revents)
 
         if (unlikely(!conn->ssl_negotiated)) {
             ret = ssl_negotiated(conn);
-            if (ret < 0)
-                goto err;
+            if (ret < 0) {
+                http_conn_free(conn);
+                return;
+            }
             if (ret == 0)
                 return;
         }
@@ -239,7 +254,7 @@ static void on_connected(int sock, void *arg)
 
     if (conn->flags & HTTP_CON_FLAG_HTTPS) {
 #ifdef SSL_SUPPORT
-        conn->ssl = ssl_session_new(rtty->ssl_ctx, sock);
+        conn->ssl = ssl_session_new(rtty->http_ssl_ctx, sock);
         if (!conn->ssl) {
             log_err("SSL session create fail\n");
             send_http_msg(conn, 0, NULL);

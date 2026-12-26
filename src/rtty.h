@@ -123,6 +123,7 @@ struct rtty {
 #ifdef SSL_SUPPORT
     struct ev_idle ssl_read_idle;
     struct ssl_context *ssl_ctx;
+    struct ssl_context *http_ssl_ctx;
     bool ssl_negotiated;
     void *ssl;
 #endif
