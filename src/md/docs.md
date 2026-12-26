@@ -311,8 +311,8 @@ Usage: rtty [option]
       -i number                Set heartbeat interval in seconds(Default is 30s)
       --http-timeout=number    HTTP idle timeout in seconds (default 30, range 5–255)
       -s                       SSL on
-      -C, --cacert             CA certificate to verify peer against
-      -x, --insecure           Allow insecure server connections when using SSL
+      -C, --cacert=file        Main-server CA file (defaults to system CAs)
+      --http-cacert=file       HTTPS proxy target CA file (defaults to system CAs)
       -c, --cert               Certificate file to use
       -k, --key                Private key file to use
       -D                       Run in the background
@@ -412,7 +412,7 @@ http-timeout = 30
 enabled = false
 ```
 
-For TLS connections, the `[ssl]` section also accepts `cacert`, `cert`, `key` and `insecure`.
+For the main-server TLS connection, the `[ssl]` section also accepts `cacert`, `cert` and `key`. HTTPS proxy targets use the independent `http-cacert` setting, even when the main connection does not use TLS. The `insecure` setting and `-x` / `--insecure` options have been removed.
 
 ## File Transfer
 
@@ -488,6 +488,59 @@ sudo rtty -I test -s
 ```bash
 sudo rtty -I test -h device-server.example.com -s --cacert /etc/rtty/ca.pem
 ```
+
+### Certificates for HTTPS Proxy Targets
+
+The main-server connection and the device's connections to HTTPS proxy targets use separate TLS configurations. Both verify certificates. The client's `--cacert`, `--cert` and `--key` apply only to the main-server connection and are not reused for proxy targets.
+
+| Purpose | Command-line option | C client INI (`[ssl]` section) | Go client YAML (top level) |
+| --- | --- | --- | --- |
+| Trusted CA for the main server | `--cacert=FILE` | `cacert = FILE` | `cacert: FILE` |
+| Trusted CA for HTTPS proxy targets | Repeat `--http-cacert=FILE` | Repeat `http-cacert = FILE` | `http-cacert: FILE1,FILE2` |
+
+For a proxy target using a private CA or a self-signed certificate, save its independently verified certificate or issuing CA in a PEM file and select it with `--http-cacert`:
+
+```bash
+rtty -I test -h device-server.example.com -s \
+  --cacert /etc/rtty/server-ca.pem \
+  --http-cacert /etc/rtty/http-ca.pem
+```
+
+This command works with both the C and Go clients. `-s` enables TLS for the main-server connection; HTTPS proxy certificate settings apply independently.
+
+**C client configuration** (load with `--conf /etc/rtty/rtty.ini`):
+
+```ini
+[rtty]
+id = test
+host = device-server.example.com
+
+[ssl]
+enabled = true
+cacert = /etc/rtty/server-ca.pem
+http-cacert = /etc/rtty/http-ca.pem
+# Repeat http-cacert for additional CA files
+# http-cacert = /etc/rtty/other-http-ca.pem
+```
+
+**Go client configuration** (load with `--conf /etc/rtty/rtty.conf`):
+
+```yaml
+id: test
+host: device-server.example.com
+ssl: true
+cacert: /etc/rtty/server-ca.pem
+http-cacert: /etc/rtty/http-ca.pem,/etc/rtty/other-http-ca.pem
+```
+
+Each CA setting follows these rules independently:
+
+- If no CA file is specified, that connection uses system CAs.
+- Explicit CA files replace system CAs rather than adding to them. Multiple files may be specified, and all of them are loaded into the proxy trust store.
+- Command-line options override the configuration file; repeated `--http-cacert` options are all applied.
+- Failure to load any proxy CA file prevents startup. The Go client also rejects files containing no valid PEM certificates.
+
+**Upgrading:** C client deployments that previously used `--cacert` to trust HTTPS proxy targets must now configure `--http-cacert` separately. The Go client's HTTPS proxy no longer skips certificate verification: in addition to a trusted certificate chain, the target certificate must contain an IP SAN matching the proxy target IP. A certificate containing only DNS names does not pass the Go client's verification of an IP target.
 
 ## Production Environment Deployment
 

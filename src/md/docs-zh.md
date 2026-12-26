@@ -312,8 +312,8 @@ Usage: rtty [option]
       -i number                设置心跳间隔秒数（默认 30 秒）
       --http-timeout=number    HTTP 空闲超时秒数（默认 30 秒，范围 5–255）
       -s                       启用 SSL
-      -C, --cacert             用于验证对端的 CA 证书
-      -x, --insecure           使用 SSL 时允许不安全的服务器连接
+      -C, --cacert=file        主服务器 CA 文件（默认使用系统 CA）
+      --http-cacert=file       HTTPS 代理目标的 CA 文件（默认使用系统 CA）
       -c, --cert               要使用的证书文件
       -k, --key                要使用的私钥文件
       -D                       在后台运行
@@ -413,7 +413,7 @@ http-timeout = 30
 enabled = false
 ```
 
-使用 TLS 时，`[ssl]` 中还可设置 `cacert`、`cert`、`key` 和 `insecure`。
+主服务器 TLS 连接可在 `[ssl]` 中设置 `cacert`、`cert` 和 `key`。HTTPS 代理目标使用独立的 `http-cacert`，即使主连接未启用 TLS 也生效。`insecure` 配置和 `-x` / `--insecure` 参数已移除。
 
 ## 文件传输
 
@@ -489,6 +489,59 @@ sudo rtty -I test -s
 ```bash
 sudo rtty -I test -h device-server.example.com -s --cacert /etc/rtty/ca.pem
 ```
+
+### HTTPS 代理目标的证书配置
+
+主服务器连接与设备访问 HTTPS 代理目标的连接使用独立的 TLS 配置，两者都校验证书。客户端的 `--cacert`、`--cert` 和 `--key` 只用于主服务器连接，不会用于代理目标。
+
+| 用途 | 命令行参数 | C 客户端 INI（`[ssl]` 节） | Go 客户端 YAML（顶层） |
+| --- | --- | --- | --- |
+| 主服务器的可信 CA | `--cacert=FILE` | `cacert = FILE` | `cacert: FILE` |
+| HTTPS 代理目标的可信 CA | 可重复使用 `--http-cacert=FILE` | 可重复配置 `http-cacert = FILE` | `http-cacert: FILE1,FILE2` |
+
+代理使用私有 CA 或自签名证书的服务时，将经独立确认的目标证书或其签发 CA 保存为 PEM 文件，再指定 `--http-cacert`：
+
+```bash
+rtty -I test -h device-server.example.com -s \
+  --cacert /etc/rtty/server-ca.pem \
+  --http-cacert /etc/rtty/http-ca.pem
+```
+
+该命令适用于 C 和 Go 客户端。`-s` 控制主服务器连接是否使用 TLS；HTTPS 代理的证书配置独立生效。
+
+**C 客户端配置**（通过 `--conf /etc/rtty/rtty.ini` 加载）：
+
+```ini
+[rtty]
+id = test
+host = device-server.example.com
+
+[ssl]
+enabled = true
+cacert = /etc/rtty/server-ca.pem
+http-cacert = /etc/rtty/http-ca.pem
+# 可重复配置多个 http-cacert
+# http-cacert = /etc/rtty/other-http-ca.pem
+```
+
+**Go 客户端配置**（通过 `--conf /etc/rtty/rtty.conf` 加载）：
+
+```yaml
+id: test
+host: device-server.example.com
+ssl: true
+cacert: /etc/rtty/server-ca.pem
+http-cacert: /etc/rtty/http-ca.pem,/etc/rtty/other-http-ca.pem
+```
+
+两项 CA 配置分别遵循以下规则：
+
+- 未指定 CA 文件时，使用对应连接的系统 CA。
+- 显式指定的 CA 文件替代系统 CA，而不是追加；可以指定多个文件，客户端会将它们全部加载到代理信任库。
+- 命令行参数覆盖配置文件；命令行中的多个 `--http-cacert` 会全部生效。
+- 代理 CA 文件加载失败时拒绝启动。Go 客户端也会拒绝不含有效 PEM 证书的文件。
+
+**升级注意事项：**C 客户端此前通过 `--cacert` 为 HTTPS 代理配置信任证书的部署，现在需要另行配置 `--http-cacert`。Go 客户端的 HTTPS 代理不再跳过证书校验；除了信任链有效，目标证书还必须包含与代理目标 IP 匹配的 IP SAN。仅包含 DNS 名称的证书不能通过 Go 客户端对 IP 目标的校验。
 
 ## 生产环境部署
 
