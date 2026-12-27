@@ -123,12 +123,31 @@ if __name__ == '__main__':
         tls.load_cert_chain(root / 'server.crt', root / 'server.key')
         control_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         control_tls.load_cert_chain(root / 'other.crt', root / 'other.key')
+        for name in ('server', 'other'):
+            subprocess.run(['openssl', 'x509', '-in', name + '.crt',
+                            '-outform', 'DER', '-out', name + '.der'],
+                           cwd=root, check=True)
+        (root / 'bundle.pem').write_bytes((root / 'other.crt').read_bytes() +
+                                         (root / 'server.crt').read_bytes())
+        (root / 'invalid.crt').write_bytes(b'not a certificate')
+        (root / 'truncated.der').write_bytes((root / 'server.der').read_bytes()[:32])
+        (root / 'empty.crt').write_bytes(b'')
+        (root / 'invalid.pem').write_bytes(b'-----BEGIN CERTIFICATE-----\ninvalid\n'
+                                          b'-----END CERTIFICATE-----\n')
+        (root / 'commented.der').write_bytes(b'Certificate bundle\n\n' +
+                                            (root / 'bundle.pem').read_bytes())
+        (root / 'binary.pem').write_bytes((root / 'server.der').read_bytes())
         ini = root / 'test.ini'
         ini.write_text('[ssl]\ncacert = server.crt\n')
 
         check(False)
         check(True, '--conf', 'test.ini')
         check(True, '-C', 'server.crt')
+        check(True, '-C', 'server.der')
+        check(True, '-C', 'bundle.pem')
+        check(True, '-C', 'commented.der')
+        check(True, '-C', 'binary.pem')
+        check(False, '-C', 'other.der')
         check(False, '-C', 'other.crt')
         check(False, '--conf', 'test.ini', '--cacert', 'other.crt')
         check(False, '-C', 'server.crt', '-C', 'other.crt')
@@ -148,6 +167,14 @@ if __name__ == '__main__':
         check_http(False)
         check_http(False, '-C', 'server.crt')
         check_http(True, '--http-cacert', 'server.crt')
+        check_http(True, '--http-cacert', 'server.der')
+        check_http(True, '--http-cacert', 'bundle.pem')
+        check_http(True, '--http-cacert', 'commented.der')
+        check_http(True, '--http-cacert', 'binary.pem')
+        check_http(False, '--http-cacert', 'other.der')
+        check_http(True, '--http-cacert', 'other.crt', '--http-cacert', 'server.der')
+        check_http(True, '--http-cacert', 'server.der', '--http-cacert', 'other.crt')
+        check_http(True, '--http-cacert', 'server.der', '--http-cacert', 'server.der')
         check_http(False, '--http-cacert', 'other.crt')
         check_http(True, '--http-cacert', 'server.crt', secure_main=True)
         check_http(False, '--http-cacert', 'other.crt', secure_main=True)
@@ -165,5 +192,11 @@ if __name__ == '__main__':
             failed = subprocess.run([rtty, '-I', 'test-http-ca', *options],
                                     cwd=root, timeout=5)
             assert failed.returncode > 0, 'unreadable HTTP CA must fail at startup'
+
+        for cert in ('invalid.crt', 'truncated.der', 'empty.crt', 'invalid.pem'):
+            for option in ('-C', '--http-cacert'):
+                failed = subprocess.run([rtty, '-s', '-I', 'test-ca', option, cert],
+                                        cwd=root, timeout=5)
+                assert failed.returncode > 0, f'{option} must reject {cert}'
 
     print('Main and HTTPS proxy CA selection tests passed')
