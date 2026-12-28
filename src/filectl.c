@@ -244,7 +244,8 @@ int request_transfer_file(char type, const char *path)
     if (getsockopt(ctx.socket, SOL_SOCKET, SO_PEERCRED, &cred, &len) < 0)
         goto done;
 
-    if (cred.uid != geteuid()) {
+    /* A root daemon may serve a terminal logged in as an unprivileged user. */
+    if (cred.uid != 0 && cred.uid != geteuid()) {
         errno = EACCES;
         goto done;
     }
